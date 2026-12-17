@@ -165,7 +165,7 @@ header h1{font-size:1.08rem;flex:1;min-width:0;font-family:var(--font-round);fon
 /* cards */
 #list{padding:8px 14px;display:flex;flex-direction:column;gap:9px}
 #list>.card:not(.has-topper){content-visibility:auto;contain-intrinsic-size:auto 104px}
-#nudgeList{padding:8px 14px;display:flex;flex-direction:column;gap:9px}
+#nudgeList,#todoList{padding:8px 14px;display:flex;flex-direction:column;gap:9px}
 #graveList{padding:8px 14px}
 .nudge-card{border-left:4px solid #f59e0b;display:flex;align-items:center;gap:10px}
 .nudge-ic{font-size:1.25rem;flex:none}
@@ -173,6 +173,7 @@ header h1{font-size:1.08rem;flex:1;min-width:0;font-family:var(--font-round);fon
 .nudge-co{font-size:.68rem;color:var(--mut);font-weight:700;text-transform:uppercase;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nudge-head{font-size:.9rem;font-weight:700;margin:1px 0;font-family:var(--font-round)}
 .nudge-sub{font-size:.76rem;color:var(--mut)}
+.todo-done{flex:none;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:7px 11px;font-weight:700;font-size:.76rem;font-family:var(--font-round)}
 .nudge-meta{font-size:.82rem;font-weight:800;flex:none;font-family:var(--font-round)}
 .nbadge{display:inline-block;background:var(--danger);color:#fff;border-radius:9px;font-size:.66rem;font-weight:700;padding:1px 6px;margin-left:5px;vertical-align:1px}
 .nbadge:empty{display:none}
@@ -441,6 +442,7 @@ header h1{font-size:1.08rem;flex:1;min-width:0;font-family:var(--font-round);fon
     <button class="tab" id="tab-events" onclick="setView('events')" aria-label="Events">🎟️<span class="gbadge" id="eventCount"></span></button>
     <button class="tab" id="tab-cal" onclick="setView('cal')">Calendar</button>
     <button class="tab" id="tab-board" onclick="setView('board')">Board</button>
+    <button class="tab" id="tab-todo" onclick="setView('todo')" aria-label="To-do">✅<span class="nbadge" id="todoBadge"></span></button>
     <button class="tab" id="tab-nudge" onclick="setView('nudge')">Nudges<span class="nbadge" id="nudgeBadge"></span></button>
     <button class="tab" id="tab-grave" onclick="setView('grave')">🪦<span class="gbadge" id="graveCount"></span></button>
   </div>
@@ -521,6 +523,11 @@ header h1{font-size:1.08rem;flex:1;min-width:0;font-family:var(--font-round);fon
     <div class="board" id="boardCols"></div>
   </div>
 
+  <!-- TO-DO VIEW -->
+  <div id="v-todo" style="display:none">
+    <div id="todoList"></div>
+  </div>
+
   <!-- NUDGES VIEW -->
   <div id="v-nudge" style="display:none">
     <div id="nudgeList"></div>
@@ -576,7 +583,7 @@ header h1{font-size:1.08rem;flex:1;min-width:0;font-family:var(--font-round);fon
         <option>Not Started</option><option>Max 1 Application</option>
         <option>Applied</option><option>OA Stage</option>
         <option>Interviewing</option><option>Offer</option><option>Rejected</option>
-        <option>Cannot Apply</option>
+        <option>Left Behind</option><option>Cannot Apply</option>
         <option class="ev-status">Can’t Go</option><option class="ev-status">Not Eligible</option>
       </select>
       <label>Applications Open?</label>
@@ -590,7 +597,7 @@ header h1{font-size:1.08rem;flex:1;min-width:0;font-family:var(--font-round);fon
       <datalist id="stageOpts">
         <option>Applied</option><option>OA</option><option>HireVue</option>
         <option>Video Interview</option><option>Phone Interview</option><option>Technical Interview</option>
-        <option>Assessment Centre</option><option>Superday</option><option>Offer</option><option>Rejected</option>
+        <option>Assessment Centre</option><option>Superday</option><option>Offer</option><option>Rejected</option><option>Left Behind</option>
       </datalist>
       <label>Add a note <span style="font-weight:400">(appended with today’s date)</span></label>
       <textarea id="e_note" placeholder="OA invite received…"></textarea>
@@ -625,10 +632,10 @@ const FIELDS = [
   'Type','Event Date','Format','Event Time','Event Details','Trackr Latest Stage'
 ];
 const STATUSES = ['Not Started','Max 1 Application','Applied','OA Stage',
-  'Interviewing','Offer','Rejected','Cannot Apply'];
+  'Interviewing','Offer','Rejected','Left Behind','Cannot Apply'];
 const STATUS_CLS = {'Not Started':'s-not','Max 1 Application':'s-max','Applied':'s-app',
   'OA Stage':'s-oa','Interviewing':'s-int','Offer':'s-off','Rejected':'s-rej',
-  'Cannot Apply':'s-cant','Can’t Go':'s-cant','Not Eligible':'s-cant'};
+  'Left Behind':'s-cant','Cannot Apply':'s-cant','Can’t Go':'s-cant','Not Eligible':'s-cant'};
 // Event-only dead ends (mirrors the desktop); graveyard-bound like Rejected.
 // Curly apostrophe on purpose: a straight one breaks the inline onclick='…'.
 const EVENT_ONLY_STATUSES=['Can’t Go','Not Eligible'];
@@ -638,9 +645,10 @@ const statusesFor=a=>a&&a['Type']==='Event'?STATUSES.concat(EVENT_ONLY_STATUSES)
 // on a sibling role. "Cannot Apply" — ruled out before applying, e.g. declined
 // for lacking visa sponsorship. Neither is to-do, in flight, or nudged.
 const TODO_STATUSES = ['','Not Started'];
-const CLOSED_STATUSES = ['Rejected','Cannot Apply','Max 1 Application',...EVENT_ONLY_STATUSES];
-// Graveyard = rejections, plus events you can't go to / aren't eligible for.
-const isBuried = a => ['Rejected',...EVENT_ONLY_STATUSES].includes(a['Current Status']||'');
+// "Left Behind": Trackr shows the company moved past you — presumed silent rejection.
+const CLOSED_STATUSES = ['Rejected','Left Behind','Cannot Apply','Max 1 Application',...EVENT_ONLY_STATUSES];
+// Graveyard = rejections (incl. Left Behind), plus events you can't go to / aren't eligible for.
+const isBuried = a => ['Rejected','Left Behind',...EVENT_ONLY_STATUSES].includes(a['Current Status']||'');
 const isTodo = a => TODO_STATUSES.includes(a['Current Status']||'');
 const isClosed = a => CLOSED_STATUSES.includes(a['Current Status']||'');
 
@@ -721,6 +729,7 @@ function serializeStages(list){
 function stageToStatus(s){
   s=(s||'').toLowerCase();
   if(!s)return null;
+  if(/left behind/.test(s))return 'Left Behind';
   if(/reject|declin|unsuccess/.test(s))return 'Rejected';
   if(/offer/.test(s))return 'Offer';
   // Recorded rounds (HireVue, CodeVue) belong to the OA stage; Interviewing
@@ -742,7 +751,7 @@ function latestStageStatus(str){
 }
 // The stage logged when the status moves (same as desktop). Statuses that
 // aren't a step in a process log nothing.
-const STATUS_STAGE={'Applied':'Applied','OA Stage':'OA','Interviewing':'Interview','Offer':'Offer','Rejected':'Rejected'};
+const STATUS_STAGE={'Applied':'Applied','OA Stage':'OA','Interviewing':'Interview','Offer':'Offer','Rejected':'Rejected','Left Behind':'Left Behind'};
 function genId(){return Math.random().toString(16).slice(2,10);}
 
 // ── UTF-8-safe base64 ─────────────────────────────────────────────────────────
@@ -868,12 +877,14 @@ function setView(v){
   document.getElementById('v-cal').style.display=v==='cal'?'':'none';
   document.getElementById('v-board').style.display=v==='board'?'':'none';
   document.getElementById('v-nudge').style.display=v==='nudge'?'':'none';
+  document.getElementById('v-todo').style.display=v==='todo'?'':'none';
   document.getElementById('v-grave').style.display=v==='grave'?'':'none';
   document.getElementById('tab-list').classList.toggle('on',v==='list');
   document.getElementById('tab-events').classList.toggle('on',v==='events');
   document.getElementById('tab-cal').classList.toggle('on',v==='cal');
   document.getElementById('tab-board').classList.toggle('on',v==='board');
   document.getElementById('tab-nudge').classList.toggle('on',v==='nudge');
+  document.getElementById('tab-todo').classList.toggle('on',v==='todo');
   document.getElementById('tab-grave').classList.toggle('on',v==='grave');
   render();
 }
@@ -926,10 +937,11 @@ function setFilter(s){statusFilter=s;render();}
 function toggleOpenFilter(){openOnly=!openOnly;render();}
 
 function render(){
-  renderNudgeBadge();renderGraveBadge();renderEventCount();renderSectorCounts();renderSyncAge();
+  renderNudgeBadge();renderTodoBadge();renderGraveBadge();renderEventCount();renderSectorCounts();renderSyncAge();
   if(view==='cal'){renderCal();return;}
   if(view==='board'){renderBoard();return;}
   if(view==='nudge'){renderNudges();return;}
+  if(view==='todo'){renderTodos();return;}
   if(view==='grave'){renderGraveyard();return;}
   renderList();
 }
@@ -937,7 +949,7 @@ function render(){
 // ── Graveyard: rejected applications, at rest (they also stay in the board's
 // Rejected column and the list). ──────────────────────────────────────────────
 function rejectionDate(a){
-  const rej=parseStages(a['Stage History']).filter(e=>e.d&&stageToStatus(e.s)==='Rejected')
+  const rej=parseStages(a['Stage History']).filter(e=>e.d&&['Rejected','Left Behind'].includes(stageToStatus(e.s)))
     .sort((x,y)=>x.d<y.d?-1:1);
   return rej.length?rej[rej.length-1].d:'';
 }
@@ -1074,6 +1086,75 @@ function renderNudges(){
     </div>`).join('');
 }
 
+// ── To-do (mirrors the desktop): assessments / interviews you owe (in flight,
+// not waiting) + open programmes closing within 14 days you haven't applied to.
+// Ticking off: an owed stage → waiting; an application → Applied.
+const TODO_APPLY_DAYS=14;
+function computeTodos(){
+  const out=[];
+  apps.forEach(a=>{
+    if(isClosed(a))return;
+    const st=a['Current Status']||'Not Started';
+    if(['OA Stage','Interviewing'].includes(st)&&a['Awaiting Response']!=='Yes'){
+      const last=parseStages(a['Stage History']).filter(e=>e.d).sort(byStageDate).pop();
+      out.push({a,kind:'stage',ic:st==='OA Stage'?'🧪':'🎤',
+        head:st==='OA Stage'?'Assessment to complete':'Interview to prepare for',
+        sub:last?`Latest: ${last.s} · ${fmtShort(last.d)}`:'',
+        due:a['Action By']||'',left:daysLeft(a['Action By'])});
+    }else if(isTodo(a)&&a['Applications Open']==='Yes'&&a['Closing Date']){
+      const l=daysLeft(a['Closing Date']);
+      if(l!==null&&l>=0&&l<=TODO_APPLY_DAYS)
+        out.push({a,kind:'apply',ic:isEvent(a)?'🎟️':'📝',
+          head:isEvent(a)?'Sign up for the event':'Application to submit',
+          sub:`Closes ${fmtShort(a['Closing Date'])}`,due:a['Closing Date'],left:l});
+    }
+  });
+  out.sort((x,y)=>(x.kind===y.kind?0:x.kind==='stage'?-1:1)||(x.due||'9999').localeCompare(y.due||'9999'));
+  return out;
+}
+function renderTodoBadge(){
+  const n=computeTodos().length, b=document.getElementById('todoBadge');
+  b.style.display=n?'':'none'; b.textContent=n;
+}
+function renderTodos(){
+  const el=document.getElementById('todoList'), todos=computeTodos();
+  if(!todos.length){
+    el.innerHTML='<div class="empty"><img class="hero-img" src="assets/char-celebrating.png" alt="">Nothing to do — no assessments owed, nothing closing that you haven\'t applied to.</div>';
+    return;
+  }
+  el.innerHTML=`<div class="trail-head nudge-hero"><img src="assets/char-forward.png" alt="">
+    <div><div class="th-head">To-do</div>
+    <div class="th-sub">${todos.length} thing${todos.length===1?'':'s'} only you can do</div></div></div>`
+  +todos.map(t=>{
+    const col=t.left===null?'var(--mut)':t.left<=2?'#ef4444':t.left<=7?'#f59e0b':'#65a30d';
+    const when=t.left===null?'no deadline':t.left<0?`${-t.left}d late`:t.left===0?'today':`${t.left}d`;
+    const id=esc(t.a['ID']);
+    return `<div class="card nudge-card" style="border-left-color:${col}" onclick="openDetail('${id}')">
+      <div class="nudge-ic">${t.ic}</div>
+      <div class="nudge-main">
+        <div class="nudge-co">${esc(t.a['Company Name'])} — ${esc(t.a['Programme/Role Name']||'')}</div>
+        <div class="nudge-head">${esc(t.head)}</div>
+        <div class="nudge-sub">${esc(t.sub)} · <b style="color:${col}">${esc(when)}</b></div>
+      </div>
+      <button class="todo-done" onclick="event.stopPropagation();todoDone('${id}','${t.kind}')">✓ ${t.kind==='stage'?'Done':'Applied'}</button>
+    </div>`;}).join('');
+}
+async function todoDone(id,kind){
+  if(kind==='apply'){currentId=id;return moveTo('Applied');}
+  const a=findApp(id); if(!a)return;
+  try{
+    await commitChange(list=>{
+      const x=list.find(r=>r['ID']===id);
+      if(!x)throw new Error('This application no longer exists — refresh and retry.');
+      x['Awaiting Response']='Yes';
+    },`mobile: ${a['Company Name']} — done, waiting`);
+    render();
+    toast(`${a['Company Name']} — done, now waiting`);
+  }catch(e){
+    toast(e.message==='AUTH'?'Token rejected — reconnect':'Save failed: '+e.message,true);
+  }
+}
+
 function daysLeft(ds){
   if(!ds)return null;
   const t=new Date();t.setHours(0,0,0,0);
@@ -1195,7 +1276,7 @@ function renderList(){
     list.sort((x,y)=>{
       const nx=freshRank.get(x.a['ID'])?.i??1e9, ny=freshRank.get(y.a['ID'])?.i??1e9;
       if(nx!==ny)return nx-ny;
-      const rx=x.a['Current Status']==='Rejected'?1:0, ry=y.a['Current Status']==='Rejected'?1:0;
+      const dead=a=>['Rejected','Left Behind'].includes(a['Current Status'])?1:0, rx=dead(x.a), ry=dead(y.a);
       if(rx!==ry)return rx-ry;
       const cx=x.a['Closing Date']||'9999', cy=y.a['Closing Date']||'9999';
       return cx<cy?-1:cx>cy?1:0;
@@ -1262,7 +1343,7 @@ function renderList(){
 // ── Calendar (desktop parity: deadlines, applied, stages, opened, projected) ──
 const DOT={'Not Started':'#a8a29e','Max 1 Application':'#8d7b8d','Applied':'#3b82f6',
            'OA Stage':'#6366f1','Interviewing':'#f97316','Offer':'#10b981',
-           'Rejected':'#ef4444','Cannot Apply':'#78838d','Can’t Go':'#78838d','Not Eligible':'#78838d'};
+           'Rejected':'#ef4444','Left Behind':'#78838d','Cannot Apply':'#78838d','Can’t Go':'#78838d','Not Eligible':'#78838d'};
 let calEvents={};
 function pad2(n){return String(n).padStart(2,'0');}
 function dstr(d){return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`;}
